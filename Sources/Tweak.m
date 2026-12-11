@@ -6,9 +6,6 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <notify.h>
-#import <stdarg.h>
-#import <stdio.h>
-#import <time.h>
 #import <UserNotifications/UserNotifications.h>
 #import <AudioToolbox/AudioToolbox.h>
 
@@ -299,22 +296,46 @@ static BOOL IslandCaptureRequest(id request) {
 }
 static BOOL gBannerDestinationReady;
 static void (*OriginalSBPostRequest)(id,SEL,id);
+static void (*OriginalQueuePost)(id,SEL,id);
+
+static void HookQueuePost(id self, SEL cmd, id request) {
+    if (!gBannerDestinationReady || !PrefBool(@"enabled", YES)) {
+        if (OriginalQueuePost) OriginalQueuePost(self, cmd, request);
+        return;
+    }
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (IslandCaptureRequest(request)) return;
+        // Keep the native alert as a fallback when the island has no usable
+        // SpringBoard scene or the current orientation is disabled.
+        if (OriginalQueuePost) OriginalQueuePost(self, cmd, request);
+    });
+}
+static void INPublishDidPresent(id destination, id request) {
+    SEL sel = NSSelectorFromString(@"_publishDidPresentBannerForNotificationRequest:");
+    if (!request || ![destination respondsToSelector:sel]) return;
+    @try { ((void(*)(id,SEL,id))objc_msgSend)(destination, sel, request); }
+    @catch (__unused NSException *e) {}
+}
+static void INPublishDidDismiss(id destination, id request) {
+    id delegate = SafeValue(destination, @"delegate");
+    SEL sel = NSSelectorFromString(@"destination:didDismissNotificationRequest:");
+    if (!delegate || ![delegate respondsToSelector:sel]) return;
+    @try { ((void(*)(id,SEL,id,id))objc_msgSend)(delegate, sel, destination, request); }
+    @catch (__unused NSException *e) {}
+}
 static void HookSBPostRequest(id self, SEL cmd, id request) {
-    // Before the banner destination is ready (SpringBoard's startup, when the
-    // Notification Center history is restored) or when the tweak is off, let the
-    // native banner through. Otherwise replace it with the island card: the
-    // Notification Center record is created before this point, so it is kept.
+    // This is only the fallback path for notifications that could not be
+    // captured at NCNotificationAlertQueue's entry point.
     if (!gBannerDestinationReady || !PrefBool(@"enabled", YES)) {
         if (OriginalSBPostRequest) OriginalSBPostRequest(self, cmd, request);
         return;
     }
     dispatch_async(dispatch_get_main_queue(), ^{
         if (IslandCaptureRequest(request)) {
+            INPublishDidPresent(self, request);
+            INPublishDidDismiss(self, request);
             return;
         }
-        // The island card could not be shown (no usable window scene, landscape, or
-        // the tweak switched off); never leave the user without a notification, so
-        // let the system banner through instead.
         if (OriginalSBPostRequest) OriginalSBPostRequest(self, cmd, request);
     });
 }
@@ -351,6 +372,11 @@ __attribute__((constructor)) static void TweakInitialize(void) {
         SEL ready = NSSelectorFromString(@"_setReadyForNotificationRequests");
         if (class_getInstanceMethod(banner, post)) MSHookMessageEx(banner, post, (IMP)HookSBPostRequest, (IMP *)&OriginalSBPostRequest);
         if (class_getInstanceMethod(banner, ready)) MSHookMessageEx(banner, ready, (IMP)HookSBSetReady, (IMP *)&OriginalSBSetReady);
+    }
+    Class alertQueue = objc_getClass("NCNotificationAlertQueue");
+    if (alertQueue) {
+        SEL qpost = NSSelectorFromString(@"postNotificationRequest:");
+        if (class_getInstanceMethod(alertQueue, qpost)) MSHookMessageEx(alertQueue, qpost, (IMP)HookQueuePost, (IMP *)&OriginalQueuePost);
     }
     // Failsafe: open the gate after the startup window even if the ready callback
     // is not delivered, so new notifications still reach the island.
