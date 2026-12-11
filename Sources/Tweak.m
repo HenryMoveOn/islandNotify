@@ -284,7 +284,7 @@ static BOOL IslandCaptureRequest(id request) {
     if (!PrefBool(@"enabled", YES)) return NO;
     id content = SafeValue(request, @"content");
     NSString *title = SafeValue(content, @"title") ?: SafeValue(request, @"title");
-    NSString *body = SafeValue(content, @"body") ?: SafeValue(request, @"message");
+    NSString *body = SafeValue(content, @"message") ?: SafeValue(content, @"body") ?: SafeValue(request, @"message");
     NSString *bundle = SafeValue(request, @"sectionIdentifier") ?: SafeValue(content, @"sectionIdentifier");
     NSDate *date = SafeValue(request, @"timestamp");
     if (![title isKindOfClass:NSString.class]) title = @"通知";
