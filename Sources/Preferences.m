@@ -4,6 +4,12 @@
 #import <math.h>
 
 static NSString * const INTestNotification = @"com.qweasdhxy.islandnotify/test";
+static NSString * const INPrefsChanged = @"com.qweasdhxy.islandnotify/prefsChanged";
+
+static void INPostPrefsChanged(void) {
+    CFNotificationCenterPostNotification(CFNotificationCenterGetDarwinNotifyCenter(),
+        (__bridge CFStringRef)INPrefsChanged, NULL, NULL, true);
+}
 
 @interface INRootListController : PSListController
 - (void)presentEditorForSpecifier:(PSSpecifier *)specifier;
@@ -199,6 +205,7 @@ static NSString * const INTestNotification = @"com.qweasdhxy.islandnotify/test";
 
 - (void)storeSliderValue:(NSNumber *)value specifier:(PSSpecifier *)specifier {
     [self setPreferenceValue:value specifier:specifier];
+    INPostPrefsChanged();
 }
 
 - (void)restoreSliderDefaults:(__unused id)sender {
@@ -207,6 +214,7 @@ static NSString * const INTestNotification = @"com.qweasdhxy.islandnotify/test";
         id value = [specifier propertyForKey:@"default"];
         if ([key isKindOfClass:NSString.class] && value) [self setPreferenceValue:value specifier:specifier];
     }
+    INPostPrefsChanged();
     [self reloadSpecifiers];
 }
 
