@@ -178,9 +178,10 @@ static void IslandLaunchApp(id target, SEL selector, id sender) {
     NSString *bundle = [gBundle copy];
     IslandDismiss();
     if (!bundle.length) return;
-    // Open on the next run loop so the dismiss animation starts and SpringBoard's
-    // main thread is never held while the target app comes up.
-    dispatch_async(dispatch_get_main_queue(), ^{
+    // Opening an app is a synchronous LaunchServices call that can take seconds;
+    // doing it on the main queue froze SpringBoard until it returned. Run it on a
+    // background queue so the dismiss animation and the rest of the UI stay live.
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
         Class workspaceClass = objc_getClass("LSApplicationWorkspace");
         id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? ((id (*)(id, SEL))objc_msgSend)(workspaceClass, @selector(defaultWorkspace)) : nil;
         SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");

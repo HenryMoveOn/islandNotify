@@ -11,10 +11,11 @@ static void INPostPrefsChanged(void) {
         (__bridge CFStringRef)INPrefsChanged, NULL, NULL, true);
 }
 
+@class INValueSliderCell;
+
 @interface INRootListController : PSListController
-- (void)presentEditorForSpecifier:(PSSpecifier *)specifier;
+- (void)presentEditorForSpecifier:(PSSpecifier *)specifier cell:(INValueSliderCell *)cell;
 - (void)storeSliderValue:(NSNumber *)value specifier:(PSSpecifier *)specifier;
-- (void)in_refreshCellForSpecifier:(PSSpecifier *)specifier;
 @end
 
 @interface PSListController (INTableSupport)
@@ -119,7 +120,7 @@ static void INPostPrefsChanged(void) {
 }
 
 - (void)in_editValue:(__unused UIButton *)sender {
-    [_inController presentEditorForSpecifier:_inSpecifier];
+    [_inController presentEditorForSpecifier:_inSpecifier cell:self];
 }
 
 - (void)in_sliderChanged:(UISlider *)sender {
@@ -171,7 +172,7 @@ static void INPostPrefsChanged(void) {
     return [super tableView:tableView heightForRowAtIndexPath:indexPath];
 }
 
-- (void)presentEditorForSpecifier:(PSSpecifier *)specifier {
+- (void)presentEditorForSpecifier:(PSSpecifier *)specifier cell:(INValueSliderCell *)cell {
     id current = [self readPreferenceValue:specifier] ?: [specifier propertyForKey:@"default"] ?: @0;
     UIAlertController *alert = [UIAlertController alertControllerWithTitle:specifier.name ?: @"输入数值"
         message:[NSString stringWithFormat:@"范围：%@ 至 %@", [specifier propertyForKey:@"min"], [specifier propertyForKey:@"max"]]
@@ -200,7 +201,7 @@ static void INPostPrefsChanged(void) {
             return;
         }
         [self storeSliderValue:@(number) specifier:specifier];
-        [self in_refreshCellForSpecifier:specifier];
+        [cell refreshValue];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -210,14 +211,12 @@ static void INPostPrefsChanged(void) {
     INPostPrefsChanged();
 }
 
-- (void)in_refreshCellForSpecifier:(PSSpecifier *)specifier {
-    UITableView *table = (UITableView *)self.view;
-    if (![table isKindOfClass:UITableView.class]) return;
-    for (UITableViewCell *cell in table.visibleCells) {
-        if (![cell isKindOfClass:[INValueSliderCell class]]) continue;
-        INValueSliderCell *valueCell = (INValueSliderCell *)cell;
-        if (valueCell.inSpecifier == specifier) [valueCell refreshValue];
+- (UITableView *)in_tableView {
+    if ([self.view isKindOfClass:UITableView.class]) return (UITableView *)self.view;
+    for (UIView *subview in self.view.subviews) {
+        if ([subview isKindOfClass:UITableView.class]) return (UITableView *)subview;
     }
+    return nil;
 }
 
 - (void)restoreSliderDefaults:(__unused id)sender {
@@ -227,8 +226,7 @@ static void INPostPrefsChanged(void) {
         if ([key isKindOfClass:NSString.class] && value) [self setPreferenceValue:value specifier:specifier];
     }
     INPostPrefsChanged();
-    UITableView *table = (UITableView *)self.view;
-    for (UITableViewCell *cell in table.visibleCells) {
+    for (UITableViewCell *cell in [self in_tableView].visibleCells) {
         if ([cell isKindOfClass:[INValueSliderCell class]]) [(INValueSliderCell *)cell refreshValue];
     }
 }
