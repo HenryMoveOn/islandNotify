@@ -3,7 +3,7 @@
 #import <CoreFoundation/CoreFoundation.h>
 #import <math.h>
 
-static NSString * const INTestNotification = @"local.apelin.islandnotify/test";
+static NSString * const INTestNotification = @"com.qweasdhxy.islandnotify/test";
 
 @interface INRootListController : PSListController
 - (void)presentEditorForSpecifier:(PSSpecifier *)specifier;

@@ -16,11 +16,11 @@ static os_log_t IslandLog(void) {
     return log;
 }
 
-static NSString * const kPrefsDomain = @"local.apelin.islandnotify";
-static NSString * const kPrefsChanged = @"local.apelin.islandnotify/prefsChanged";
+static NSString * const kPrefsDomain = @"com.qweasdhxy.islandnotify";
+static NSString * const kPrefsChanged = @"com.qweasdhxy.islandnotify/prefsChanged";
 static NSDictionary *IslandPrefs(void) {
     NSDictionary *prefs = [NSDictionary dictionaryWithContentsOfFile:
-        @"/var/mobile/Library/Preferences/local.apelin.islandnotify.plist"];
+        @"/var/mobile/Library/Preferences/com.qweasdhxy.islandnotify.plist"];
     return prefs ?: @{};
 }
 static BOOL PrefBool(NSString *key, BOOL fallback) {
@@ -184,7 +184,7 @@ static void RegisterPreferences(void) {
         if (!PrefBool(@"enabled", YES) && gWindow) IslandDismiss();
     });
     int testToken = 0;
-    notify_register_dispatch([@"local.apelin.islandnotify/test" UTF8String], &testToken, dispatch_get_main_queue(), ^(__unused int t) {
+    notify_register_dispatch([@"com.qweasdhxy.islandnotify/test" UTF8String], &testToken, dispatch_get_main_queue(), ^(__unused int t) {
         if (PrefBool(@"enabled", YES)) IslandDisplay(@"测试通知", @"NotifyIsland 浮层预览", @"com.apple.Preferences");
     });
 }

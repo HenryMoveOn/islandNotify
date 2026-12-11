@@ -158,7 +158,7 @@
     ]
   },
   "package": {
-    "id": "local.apelin.islandnotify",
+    "id": "com.qweasdhxy.islandnotify",
     "name": "Apelin Tweak",
     "version": "0.0.1",
     "description": "Built on this device with Apelin.",
