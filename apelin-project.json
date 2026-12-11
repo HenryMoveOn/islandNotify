@@ -93,7 +93,10 @@
       ],
       "infoPlist": "Resources/Info.plist",
       "resources": [
-        "Resources/Root.plist"
+        "Resources/Root.plist",
+        "Resources/IslandNotify.png",
+        "Resources/IslandNotify@2x.png",
+        "Resources/IslandNotify@3x.png"
       ]
     }
   ],

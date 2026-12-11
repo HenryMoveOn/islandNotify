@@ -6,6 +6,7 @@
     <key>cell</key><string>PSLinkCell</string>
     <key>detail</key><string>INRootListController</string>
     <key>isController</key><true/>
+    <key>icon</key><string>IslandNotify.png</string>
     <key>label</key><string>islandNotify</string>
   </dict>
 </dict></plist>
