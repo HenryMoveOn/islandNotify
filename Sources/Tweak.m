@@ -117,6 +117,19 @@ static UIWindow *gWindow;
 static NINotificationView *gCard;
 static NSTimer *gDismissTimer;
 static NSString *gBundle;
+// A full-screen window would otherwise swallow every touch for as long as the card
+// is up, which is what made the whole screen feel frozen. Only the card's own area
+// takes the touch; everywhere else this returns nil and the event falls through to
+// the app's window below.
+@interface NIPassthroughWindow : UIWindow
+@end
+@implementation NIPassthroughWindow
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *hit = [super hitTest:point withEvent:event];
+    if (hit && (hit == gCard || [hit isDescendantOfView:gCard])) return hit;
+    return nil;
+}
+@end
 static BOOL IslandPresentNext(void);
 // The Dynamic Island's pill (iPhone 15 Pro Max: 126x37.3 at y=11). The notification
 // card unfolds from exactly this rect, so the resting state and the expanded state
@@ -162,13 +175,17 @@ static void IslandTimerFire(id target, SEL selector, id timer) {
 }
 static void IslandLaunchApp(id target, SEL selector, id sender) {
     (void)target; (void)selector; (void)sender;
-    if (gBundle.length) {
+    NSString *bundle = [gBundle copy];
+    IslandDismiss();
+    if (!bundle.length) return;
+    // Open on the next run loop so the dismiss animation starts and SpringBoard's
+    // main thread is never held while the target app comes up.
+    dispatch_async(dispatch_get_main_queue(), ^{
         Class workspaceClass = objc_getClass("LSApplicationWorkspace");
         id workspace = [workspaceClass respondsToSelector:@selector(defaultWorkspace)] ? ((id (*)(id, SEL))objc_msgSend)(workspaceClass, @selector(defaultWorkspace)) : nil;
         SEL open = NSSelectorFromString(@"openApplicationWithBundleID:");
-        if ([workspace respondsToSelector:open]) ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, open, gBundle);
-    }
-    IslandDismiss();
+        if ([workspace respondsToSelector:open]) ((BOOL (*)(id, SEL, id))objc_msgSend)(workspace, open, bundle);
+    });
 }
 // The App Store icon of the notifying app. Every route here is a SpringBoard-side
 // lookup; the plain SBApplicationController one silently yields nothing on iOS 17,
@@ -226,7 +243,7 @@ static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID, N
     // A window built without a window scene never comes on screen, so with no usable
     // scene the caller must fall back to the system banner rather than stay silent.
     if (!scene) return NO;
-    gWindow = [[UIWindow alloc] initWithWindowScene:scene];
+    gWindow = [[NIPassthroughWindow alloc] initWithWindowScene:scene];
     gWindow.frame = UIScreen.mainScreen.bounds;
     gWindow.windowLevel = UIWindowLevelStatusBar + 100;
     gWindow.backgroundColor = UIColor.clearColor;

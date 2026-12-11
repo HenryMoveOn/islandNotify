@@ -14,6 +14,7 @@ static void INPostPrefsChanged(void) {
 @interface INRootListController : PSListController
 - (void)presentEditorForSpecifier:(PSSpecifier *)specifier;
 - (void)storeSliderValue:(NSNumber *)value specifier:(PSSpecifier *)specifier;
+- (void)in_refreshCellForSpecifier:(PSSpecifier *)specifier;
 @end
 
 @interface PSListController (INTableSupport)
@@ -199,7 +200,7 @@ static void INPostPrefsChanged(void) {
             return;
         }
         [self storeSliderValue:@(number) specifier:specifier];
-        [self reloadSpecifier:specifier];
+        [self in_refreshCellForSpecifier:specifier];
     }]];
     [self presentViewController:alert animated:YES completion:nil];
 }
@@ -209,6 +210,16 @@ static void INPostPrefsChanged(void) {
     INPostPrefsChanged();
 }
 
+- (void)in_refreshCellForSpecifier:(PSSpecifier *)specifier {
+    UITableView *table = (UITableView *)self.view;
+    if (![table isKindOfClass:UITableView.class]) return;
+    for (UITableViewCell *cell in table.visibleCells) {
+        if (![cell isKindOfClass:[INValueSliderCell class]]) continue;
+        INValueSliderCell *valueCell = (INValueSliderCell *)cell;
+        if (valueCell.inSpecifier == specifier) [valueCell refreshValue];
+    }
+}
+
 - (void)restoreSliderDefaults:(__unused id)sender {
     for (PSSpecifier *specifier in self.specifiers) {
         id key = [specifier propertyForKey:@"key"];
@@ -216,7 +227,10 @@ static void INPostPrefsChanged(void) {
         if ([key isKindOfClass:NSString.class] && value) [self setPreferenceValue:value specifier:specifier];
     }
     INPostPrefsChanged();
-    [self reloadSpecifiers];
+    UITableView *table = (UITableView *)self.view;
+    for (UITableViewCell *cell in table.visibleCells) {
+        if ([cell isKindOfClass:[INValueSliderCell class]]) [(INValueSliderCell *)cell refreshValue];
+    }
 }
 
 - (void)sendTestNotification:(__unused id)sender {
