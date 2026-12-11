@@ -83,10 +83,23 @@ static NSTimer *gDismissTimer;
 static NSString *gBundle;
 static NSString *gPendingTitle, *gPendingBody;
 static void IslandPresentNext(void);
+static CGAffineTransform IslandCollapsedTransform(void) {
+    CGFloat width = MAX(1.0, CGRectGetWidth(gCard.bounds));
+    CGFloat height = MAX(1.0, CGRectGetHeight(gCard.bounds));
+    CGFloat sx = MIN(1.0, 126.0 / width);
+    CGFloat sy = MIN(1.0, 38.0 / height);
+    // Anchor the compact state at the Dynamic Island's top-center capsule.
+    return CGAffineTransformMake(sx, 0, 0, sy, 0, -12);
+}
 static void IslandDismiss(void) {
     [gDismissTimer invalidate]; gDismissTimer = nil;
-    [UIView animateWithDuration:0.22 animations:^{ gWindow.alpha = 0; gCard.transform = CGAffineTransformMakeScale(0.88, 0.88); }
-                     completion:^(__unused BOOL done) { gWindow.hidden = YES; gWindow = nil; gCard = nil; IslandPresentNext(); }];
+    CGAffineTransform collapsed = IslandCollapsedTransform();
+    [UIView animateWithDuration:0.24 delay:0 options:UIViewAnimationOptionCurveEaseIn animations:^{
+        gWindow.alpha = 0.55;
+        gCard.transform = collapsed;
+    } completion:^(__unused BOOL done) {
+        gWindow.hidden = YES; gWindow = nil; gCard = nil; IslandPresentNext();
+    }];
 }
 static void IslandTimerFire(id target, SEL selector, id timer) {
     (void)target; (void)selector; (void)timer;
@@ -141,8 +154,10 @@ static void IslandDisplay(NSString *title, NSString *body, NSString *bundleID) {
     [gCard addGestureRecognizer:tap];
     [gWindow.rootViewController.view addSubview:gCard];
     gWindow.hidden = NO; gWindow.alpha = 1;
-    gCard.transform = CGAffineTransformMakeScale(0.86, 0.86);
-    [UIView animateWithDuration:0.32 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.2 options:UIViewAnimationOptionCurveEaseOut animations:^{ gCard.transform = CGAffineTransformIdentity; } completion:nil];
+    gCard.transform = IslandCollapsedTransform();
+    [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.66 initialSpringVelocity:0.35 options:UIViewAnimationOptionCurveEaseOut animations:^{
+        gCard.transform = CGAffineTransformIdentity;
+    } completion:nil];
     // Keep the timer target alive through associated ownership on the window.
     NSObject *timerTarget = [NSObject new];
     SEL timerAction = NSSelectorFromString(@"islandnotify_fire:");

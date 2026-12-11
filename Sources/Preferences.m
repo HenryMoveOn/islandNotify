@@ -21,6 +21,9 @@ static NSString * const INTestNotification = @"com.qweasdhxy.islandnotify/test";
 @end
 
 @implementation INValueSliderCell
++ (UITableViewCellStyle)cellStyle {
+    return UITableViewCellStyleDefault;
+}
 - (instancetype)initWithStyle:(UITableViewCellStyle)style reuseIdentifier:(NSString *)reuseIdentifier specifier:(PSSpecifier *)specifier {
     self = [super initWithStyle:UITableViewCellStyleDefault reuseIdentifier:reuseIdentifier];
     if (!self) return nil;
