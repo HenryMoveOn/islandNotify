@@ -1,0 +1,6 @@
+/Attachments/
+/Diagnostics/
+/.apelin-metadata-*
+.*.apelin-*
+*.deb
+.DS_Store

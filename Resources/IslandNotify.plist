@@ -6,6 +6,6 @@
     <key>cell</key><string>PSLinkCell</string>
     <key>detail</key><string>INRootListController</string>
     <key>isController</key><true/>
-    <key>label</key><string>通知岛</string>
+    <key>label</key><string>islandNotify</string>
   </dict>
 </dict></plist>

@@ -6,6 +6,9 @@
 #import <objc/runtime.h>
 #import <objc/message.h>
 #import <notify.h>
+#import <stdarg.h>
+#import <stdio.h>
+#import <time.h>
 #import <UserNotifications/UserNotifications.h>
 #import <AudioToolbox/AudioToolbox.h>
 
@@ -38,6 +41,7 @@ static CGFloat PrefFloat(NSString *key, CGFloat fallback) {
 @interface NINotificationView : UIView
 @property(nonatomic,strong) UILabel *titleLabel;
 @property(nonatomic,strong) UILabel *messageLabel;
+@property(nonatomic,strong) UILabel *timeLabel;
 @property(nonatomic,strong) UIImageView *iconImageView;
 @property(nonatomic,copy) NSString *bundleID;
 @end
@@ -65,20 +69,50 @@ static CGFloat PrefFloat(NSString *key, CGFloat fallback) {
         _messageLabel.font = [UIFont systemFontOfSize:13];
         _messageLabel.numberOfLines = 2;
         [self addSubview:_messageLabel];
+        _timeLabel = [[UILabel alloc] initWithFrame:CGRectZero];
+        _timeLabel.textColor = [UIColor colorWithWhite:0.62 alpha:1];
+        _timeLabel.font = [UIFont systemFontOfSize:11];
+        _timeLabel.textAlignment = NSTextAlignmentRight;
+        _timeLabel.numberOfLines = 1;
+        [self addSubview:_timeLabel];
     }
     return self;
 }
 - (void)layoutSubviews {
     [super layoutSubviews];
-    CGFloat inset = 13, icon = MIN(PrefFloat(@"iconSize", 38), 48);
-    self.iconImageView.frame = CGRectMake(inset, (self.bounds.size.height-icon)/2, icon, icon);
+    CGFloat inset = 13;
+    CGFloat icon = MIN(PrefFloat(@"iconSize", 38), 48);
+    CGFloat height = self.bounds.size.height;
+    CGFloat right = self.bounds.size.width - inset;
+
+    self.iconImageView.frame = CGRectMake(inset, (height - icon) / 2, icon, icon);
     CGFloat x = CGRectGetMaxX(self.iconImageView.frame) + 10;
-    CGFloat width = self.bounds.size.width - x - inset;
+
     CGFloat titleSize = PrefFloat(@"titleFontSize", 14), bodySize = PrefFloat(@"bodyFontSize", 13);
     self.titleLabel.font = [UIFont systemFontOfSize:titleSize weight:UIFontWeightSemibold];
     self.messageLabel.font = [UIFont systemFontOfSize:bodySize];
-    self.titleLabel.frame = CGRectMake(x, 11, width, 19);
-    self.messageLabel.frame = CGRectMake(x, 31, width, MAX(20, self.bounds.size.height-37));
+
+    // The three content blocks move independently: each offset setting shifts only
+    // its own line, so the title, the body and the time can be aligned by eye.
+    NSString *time = self.timeLabel.text;
+    CGFloat timeWidth = 0;
+    if (time.length) {
+        [self.timeLabel sizeToFit];
+        timeWidth = MIN(CGRectGetWidth(self.timeLabel.bounds), 64);
+        self.timeLabel.hidden = NO;
+        self.timeLabel.frame = CGRectMake(right - timeWidth,
+            8 + PrefFloat(@"timeVerticalOffset", 0),
+            timeWidth, MAX(13, self.timeLabel.font.lineHeight));
+        timeWidth += 6;
+    } else {
+        self.timeLabel.hidden = YES;
+    }
+
+    CGFloat titleY = 9 + PrefFloat(@"titleVerticalOffset", 0);
+    CGFloat bodyY = 30 + PrefFloat(@"bodyVerticalOffset", 0);
+    self.titleLabel.frame = CGRectMake(x, titleY, MAX(20, right - x - timeWidth), ceil(titleSize * 1.35));
+    CGFloat bodyBottom = height - 7;
+    self.messageLabel.frame = CGRectMake(x, bodyY, MAX(20, right - x), MAX(16, bodyBottom - bodyY));
 }
 @end
 
@@ -86,7 +120,6 @@ static UIWindow *gWindow;
 static NINotificationView *gCard;
 static NSTimer *gDismissTimer;
 static NSString *gBundle;
-static NSString *gPendingTitle, *gPendingBody;
 static BOOL IslandPresentNext(void);
 // The Dynamic Island's pill (iPhone 15 Pro Max: 126x37.3 at y=11). The notification
 // card unfolds from exactly this rect, so the resting state and the expanded state
@@ -103,8 +136,8 @@ static CGRect IslandCardFrame(void) {
     CGFloat width = MIN(PrefFloat(@"customWidth", 360), screen.width - 24);
     CGFloat height = MAX(CGRectGetHeight(pill), PrefFloat(@"customHeight", 54));
     // The card's top edge sits on the pill's, so it reads as the island itself
-    // expanding downward; the offset setting only nudges that anchor.
-    return CGRectMake((screen.width - width) / 2, CGRectGetMinY(pill) + PrefFloat(@"contentVerticalOffset", 0), width, height);
+    // expanding downward.
+    return CGRectMake((screen.width - width) / 2, CGRectGetMinY(pill), width, height);
 }
 static CGAffineTransform IslandCollapsedTransform(void) {
     CGRect pill = IslandPillRect();
@@ -140,7 +173,49 @@ static void IslandLaunchApp(id target, SEL selector, id sender) {
     }
     IslandDismiss();
 }
-static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID) {
+// The App Store icon of the notifying app. Every route here is a SpringBoard-side
+// lookup; the plain SBApplicationController one silently yields nothing on iOS 17,
+// so the other two are tried before giving up on the placeholder.
+// -[SBApplication icon] answers nil on iOS 17, so the icon comes from the routes that
+// do work: UIKit's private bundle-icon renderer, then the icon data LaunchServices
+// keeps for the app (that one arrives as a dispatch data object, not an NSData).
+static NSData *IslandBytesFromIconData(id blob) {
+    if ([blob isKindOfClass:NSData.class]) return blob;
+    if (!blob) return nil;
+    const void *buffer = NULL; size_t size = 0;
+    dispatch_data_t mapped = dispatch_data_create_map((dispatch_data_t)blob, &buffer, &size);
+    if (!mapped || !buffer || !size) return nil;
+    return [NSData dataWithBytes:buffer length:size];
+}
+static UIImage *IslandIconImage(NSString *bundleID) {
+    if (!bundleID.length) return nil;
+    SEL renderSelector = NSSelectorFromString(@"_applicationIconImageForBundleIdentifier:format:scale:");
+    if ([UIImage respondsToSelector:renderSelector]) {
+        UIImage *image = ((id (*)(id, SEL, id, NSUInteger, CGFloat))objc_msgSend)(UIImage.class, renderSelector, bundleID, (NSUInteger)0, 3.0);
+        if (image) return image;
+    }
+    Class proxyClass = objc_getClass("LSApplicationProxy");
+    SEL proxySelector = NSSelectorFromString(@"applicationProxyForIdentifier:");
+    id proxy = [proxyClass respondsToSelector:proxySelector] ? ((id (*)(id,SEL,id))objc_msgSend)(proxyClass, proxySelector, bundleID) : nil;
+    SEL dataSelector = NSSelectorFromString(@"iconDataForVariant:");
+    if ([proxy respondsToSelector:dataSelector]) {
+        for (NSNumber *variant in @[@1, @0, @2]) {
+            id blob = ((id (*)(id,SEL,NSInteger))objc_msgSend)(proxy, dataSelector, variant.integerValue);
+            NSData *bytes = IslandBytesFromIconData(blob);
+            UIImage *image = bytes.length ? [UIImage imageWithData:bytes] : nil;
+            if (image) return image;
+        }
+    }
+    return nil;
+}
+static NSString *IslandTimeText(NSDate *date) {
+    // Relative to now, the way the system banner shows a fresh notification.
+    if (!date) date = [NSDate date];
+    NSTimeInterval age = -[date timeIntervalSinceNow];
+    if (age >= 0 && age < 60) return @"现在";
+    return [NSDateFormatter localizedStringFromDate:date dateStyle:NSDateFormatterNoStyle timeStyle:NSDateFormatterShortStyle];
+}
+static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID, NSString *time) {
     if (!PrefBool(@"enabled", YES) || (!title.length && !body.length)) return NO;
     if (PrefBool(@"disableLandscape", NO) && UIScreen.mainScreen.bounds.size.width > UIScreen.mainScreen.bounds.size.height) return NO;
     UIWindowScene *scene = nil;
@@ -164,18 +239,10 @@ static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID) {
     gCard = [[NINotificationView alloc] initWithFrame:IslandCardFrame()];
     gCard.titleLabel.text = title.length ? title : @"通知";
     gCard.messageLabel.text = body;
+    gCard.timeLabel.text = time;
     gBundle = [bundleID copy];
     gCard.bundleID = gBundle;
-    // SpringBoard's app controller provides the icon without entering another app's container.
-    Class appControllerClass = objc_getClass("SBApplicationController");
-    SEL sharedSelector = NSSelectorFromString(@"sharedInstance");
-    id appController = [appControllerClass respondsToSelector:sharedSelector] ? ((id (*)(id, SEL))objc_msgSend)(appControllerClass, sharedSelector) : nil;
-    id app = [appController respondsToSelector:NSSelectorFromString(@"applicationWithBundleIdentifier:")] ? ((id(*)(id,SEL,id))objc_msgSend)(appController, NSSelectorFromString(@"applicationWithBundleIdentifier:"), bundleID) : nil;
-    SEL iconSelector = NSSelectorFromString(@"icon");
-    id icon = [app respondsToSelector:iconSelector] ? ((id (*)(id, SEL))objc_msgSend)(app, iconSelector) : nil;
-    SEL imageSelector = NSSelectorFromString(@"getCGImage");
-    CGImageRef iconCG = [icon respondsToSelector:imageSelector] ? ((CGImageRef (*)(id, SEL))objc_msgSend)(icon, imageSelector) : NULL;
-    if (iconCG) gCard.iconImageView.image = [UIImage imageWithCGImage:iconCG];
+    gCard.iconImageView.image = IslandIconImage(bundleID);
     NSObject *target = [NSObject new];
     SEL tapAction = NSSelectorFromString(@"islandnotify_tap:");
     class_addMethod(NSObject.class, tapAction, (IMP)IslandLaunchApp, "v@:@");
@@ -186,12 +253,12 @@ static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID) {
     gWindow.hidden = NO; gWindow.alpha = 1;
     // Start as the island pill itself, so the card reads as the island unfolding.
     gCard.transform = IslandCollapsedTransform();
-    gCard.titleLabel.alpha = 0; gCard.messageLabel.alpha = 0; gCard.iconImageView.alpha = 0;
+    gCard.titleLabel.alpha = 0; gCard.messageLabel.alpha = 0; gCard.timeLabel.alpha = 0; gCard.iconImageView.alpha = 0;
     [UIView animateWithDuration:0.42 delay:0 usingSpringWithDamping:0.72 initialSpringVelocity:0.2 options:UIViewAnimationOptionCurveEaseOut animations:^{
         gCard.transform = CGAffineTransformIdentity;
     } completion:nil];
     [UIView animateWithDuration:0.24 delay:0.08 options:UIViewAnimationOptionCurveEaseOut animations:^{
-        gCard.titleLabel.alpha = 1; gCard.messageLabel.alpha = 1; gCard.iconImageView.alpha = 1;
+        gCard.titleLabel.alpha = 1; gCard.messageLabel.alpha = 1; gCard.timeLabel.alpha = 1; gCard.iconImageView.alpha = 1;
     } completion:nil];
     // Keep the timer target alive through associated ownership on the window.
     NSObject *timerTarget = [NSObject new];
@@ -205,7 +272,7 @@ static NSMutableArray *gQueue;
 static BOOL IslandPresentNext(void) {
     if (!gQueue.count) return NO;
     NSDictionary *n = gQueue.firstObject; [gQueue removeObjectAtIndex:0];
-    BOOL shown = IslandDisplay(n[@"title"] ?: @"通知", n[@"body"] ?: @"", n[@"bundle"] ?: @"");
+    BOOL shown = IslandDisplay(n[@"title"] ?: @"通知", n[@"body"] ?: @"", n[@"bundle"] ?: @"", n[@"time"]);
     if (!shown) [gQueue removeAllObjects];  // never keep a queue we cannot display
     return shown;
 }
@@ -219,11 +286,13 @@ static BOOL IslandCaptureRequest(id request) {
     NSString *title = SafeValue(content, @"title") ?: SafeValue(request, @"title");
     NSString *body = SafeValue(content, @"body") ?: SafeValue(request, @"message");
     NSString *bundle = SafeValue(request, @"sectionIdentifier") ?: SafeValue(content, @"sectionIdentifier");
+    NSDate *date = SafeValue(request, @"timestamp");
     if (![title isKindOfClass:NSString.class]) title = @"通知";
     if (![body isKindOfClass:NSString.class]) body = @"";
     if (![bundle isKindOfClass:NSString.class]) bundle = @"";
+    if (![date isKindOfClass:NSDate.class]) date = [NSDate date];
     if (!gQueue) gQueue = [NSMutableArray array];
-    [gQueue addObject:@{@"title":title, @"body":body, @"bundle":bundle}];
+    [gQueue addObject:@{@"title":title, @"body":body, @"bundle":bundle, @"time":IslandTimeText(date)}];
     if (PrefBool(@"playSound", YES)) AudioServicesPlaySystemSound(1007);
     if (gWindow && !gWindow.hidden) return YES;  // a card is already on screen; this one waits its turn
     return IslandPresentNext();
@@ -271,7 +340,7 @@ static void RegisterPreferences(void) {
     });
     int testToken = 0;
     notify_register_dispatch([@"com.qweasdhxy.islandnotify/test" UTF8String], &testToken, dispatch_get_main_queue(), ^(__unused int t) {
-        if (PrefBool(@"enabled", YES)) IslandDisplay(@"测试通知", @"NotifyIsland 浮层预览", @"com.apple.Preferences");
+        if (PrefBool(@"enabled", YES)) IslandDisplay(@"测试通知", @"NotifyIsland 浮层预览", @"com.apple.Preferences", @"现在");
     });
 }
 __attribute__((constructor)) static void TweakInitialize(void) {

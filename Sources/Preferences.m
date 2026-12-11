@@ -91,7 +91,8 @@ static void INPostPrefsChanged(void) {
     }
     if ([key isEqualToString:@"customWidth"] || [key isEqualToString:@"customHeight"] ||
         [key isEqualToString:@"iconSize"] || [key isEqualToString:@"titleFontSize"] ||
-        [key isEqualToString:@"bodyFontSize"] || [key isEqualToString:@"contentVerticalOffset"]) {
+        [key isEqualToString:@"bodyFontSize"] || [key isEqualToString:@"titleVerticalOffset"] ||
+        [key isEqualToString:@"bodyVerticalOffset"] || [key isEqualToString:@"timeVerticalOffset"]) {
         return [NSString stringWithFormat:@"%.0f pt", number];
     }
     return (fabs(number - round(number)) < 0.000001)
