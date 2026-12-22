@@ -45,7 +45,7 @@ static CGFloat PrefFloat(NSString *key, CGFloat fallback) {
 @implementation NINotificationView
 - (instancetype)initWithFrame:(CGRect)frame {
     if ((self = [super initWithFrame:frame])) {
-        self.backgroundColor = [UIColor colorWithWhite:0.08 alpha:0.97];
+        self.backgroundColor = UIColor.blackColor;
         self.layer.cornerRadius = 25.0;
         if (@available(iOS 13.0, *)) self.layer.cornerCurve = kCACornerCurveContinuous;
         self.layer.borderWidth = 0.6;
@@ -173,6 +173,10 @@ static void IslandTimerFire(id target, SEL selector, id timer) {
     (void)target; (void)selector; (void)timer;
     IslandDismiss();
 }
+static void IslandSwipeDismiss(id target, SEL selector, id sender) {
+    (void)target; (void)selector; (void)sender;
+    IslandDismiss();
+}
 static void IslandLaunchApp(id target, SEL selector, id sender) {
     (void)target; (void)selector; (void)sender;
     NSString *bundle = [gBundle copy];
@@ -264,6 +268,15 @@ static BOOL IslandDisplay(NSString *title, NSString *body, NSString *bundleID, N
     objc_setAssociatedObject(gCard, tapAction, target, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
     UITapGestureRecognizer *tap = [[UITapGestureRecognizer alloc] initWithTarget:target action:tapAction];
     [gCard addGestureRecognizer:tap];
+    // Swiping up inside the banner folds it back into the island at once, the same
+    // as letting the timer run out, instead of waiting out the rest of the banner.
+    NSObject *swipeTarget = [NSObject new];
+    SEL swipeAction = NSSelectorFromString(@"islandnotify_swipe:");
+    class_addMethod(NSObject.class, swipeAction, (IMP)IslandSwipeDismiss, "v@:@");
+    objc_setAssociatedObject(gWindow, swipeAction, swipeTarget, OBJC_ASSOCIATION_RETAIN_NONATOMIC);
+    UISwipeGestureRecognizer *swipe = [[UISwipeGestureRecognizer alloc] initWithTarget:swipeTarget action:swipeAction];
+    swipe.direction = UISwipeGestureRecognizerDirectionUp;
+    [gCard addGestureRecognizer:swipe];
     [gWindow.rootViewController.view addSubview:gCard];
     gWindow.hidden = NO; gWindow.alpha = 1;
     // Start as the island pill itself, so the card reads as the island unfolding.
